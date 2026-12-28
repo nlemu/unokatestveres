@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Ki van a képen?</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e6eeea;color:#17302a;font:20px/1.4 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:460px;margin:0 auto;padding:12vh 16px 40px}
+h1{font-size:36px;line-height:1.15;margin:0 0 24px}
+label{display:block;font-weight:600;margin-bottom:8px}
+input[type=password],input[type=text]{font:inherit;width:100%;min-height:58px;padding:8px 14px;border:2px solid #17614d;border-radius:10px;background:#fff;color:inherit}
+.mutat{display:flex;align-items:center;gap:12px;min-height:48px;font-weight:400;margin:8px 0 12px;cursor:pointer}
+.mutat input{width:24px;height:24px;margin:0;accent-color:#17614d}
+button{font:inherit;font-weight:600;width:100%;min-height:58px;border:0;border-radius:10px;background:#17614d;color:#fff;cursor:pointer}
+button:hover:not(:disabled){background:#0f4637}
+button:disabled{background:#8fa39b;cursor:default}
+:focus-visible{outline:3px solid #d59a00;outline-offset:2px}
+#uzenet{min-height:56px;margin:16px 0 0;font-weight:600}
+#uzenet.hiba{color:#9b2f2f}
+</style>
+</head>
+<body>
+<main>
+  <h1>Ki van a képen?</h1>
+  <form id="belepo">
+    <input type="text" name="username" value="csalad" autocomplete="username" hidden>
+    <label for="jelszo">Családi jelszó</label>
+    <input type="password" id="jelszo" name="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+    <label class="mutat"><input type="checkbox" id="mutat">Jelszó megjelenítése</label>
+    <button id="gomb">Belépés</button>
+  </form>
+  <p id="uzenet" role="status"></p>
+</main>
+<script>
+(() => {
+  const {so, iteracio, mappa} = {"so": "HlC9fpDbSgqvi5qfJBVEhA==", "iteracio": 1000000, "mappa": "k-1e50bd7e90"};
+  const $ = id => document.getElementById(id);
+  const bajt = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const uzen = (szoveg, hiba) => { $('uzenet').textContent = szoveg; $('uzenet').className = hiba ? 'hiba' : ''; };
+
+  // Minden karakter számít; az NFC csak az ékezetek eltérő kódolását egységesíti (mint a titkosit.py-ban).
+  const egysegesit = s => s.normalize('NFC');
+
+  async function kulcs(jelszo) {
+    const alap = await crypto.subtle.importKey('raw', new TextEncoder().encode(egysegesit(jelszo)), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({name: 'PBKDF2', hash: 'SHA-256', salt: bajt(so), iterations: iteracio},
+      alap, {name: 'AES-GCM', length: 256}, false, ['decrypt']);
+  }
+  async function letolt(nev) {
+    const v = await fetch(`${mappa}/${nev}.bin`);
+    if (!v.ok) throw new Error('letöltés: ' + v.status);
+    return v.arrayBuffer();
+  }
+  const fejt = (k, nev, adat) => crypto.subtle.decrypt(
+    {name: 'AES-GCM', iv: adat.slice(0, 12), additionalData: new TextEncoder().encode(nev)}, k, adat.slice(12));
+
+  $('mutat').onchange = () => { $('jelszo').type = $('mutat').checked ? 'text' : 'password'; };
+
+  $('belepo').onsubmit = async e => {
+    e.preventDefault();
+    if (!window.crypto?.subtle) return uzen('Ez a böngésző nem tudja megnyitni a játékot. Próbáld meg egy frissebb böngészővel.', true);
+    $('gomb').disabled = true;
+    uzen('Egy pillanat…');
+    let adat, k, html;
+    try { adat = await letolt('jatek'); }
+    catch {
+      $('gomb').disabled = false;
+      return uzen('Nem sikerült letölteni a játékot. Ellenőrizd az internetet, majd frissítsd az oldalt.', true);
+    }
+    try {
+      k = await kulcs($('jelszo').value);
+      html = new TextDecoder().decode(await fejt(k, 'jatek', adat));
+    } catch {
+      $('gomb').disabled = false;
+      uzen('Ez a jelszó nem jó. A kis- és nagybetű is számít.', true);
+      return $('jelszo').select();
+    }
+    window.KEP_CIM = async foto => URL.createObjectURL(new Blob([await fejt(k, foto, await letolt(foto))], {type: 'image/jpeg'}));
+    const uj = new DOMParser().parseFromString(html, 'text/html');
+    const kodok = [...uj.querySelectorAll('script')].map(x => { x.remove(); return x.textContent; });
+    document.head.replaceWith(document.adoptNode(uj.head));
+    document.body.replaceWith(document.adoptNode(uj.body));
+    for (const kod of kodok) {
+      const x = document.createElement('script');
+      x.textContent = kod;
+      document.body.append(x);
+    }
+    scrollTo(0, 0);
+  };
+  $('jelszo').focus();
+})();
+</script>
+</body>
+</html>
